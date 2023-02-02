@@ -177,7 +177,8 @@ impl ImportEssential {
 
 		let post_in = ImportMailPostIn {
 			encImports: serialized_imports,
-			mailState: self.remote_state_id.clone(),
+			importMailState: Some(self.remote_state_id.clone()),
+			imapFolderSyncState: None,
 			_format: 0,
 		};
 
@@ -259,7 +260,7 @@ impl ImportEssential {
 				}
 			})?;
 
-		Ok(import_get_response.mailState)
+		Ok(import_get_response.importMailState)
 	}
 }
 
