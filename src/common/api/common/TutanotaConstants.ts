@@ -388,7 +388,7 @@ export const CustomDomainTypeCountName: Record<CustomDomainType, string> = {
 	[CustomDomainType.ONE]: "1",
 	[CustomDomainType.THREE]: "3",
 	[CustomDomainType.TEN]: "10",
-	[CustomDomainType.UNLIMITED]: "∞",
+	[CustomDomainType.UNLIMITED]: "Unlimited",
 }
 
 export enum PlanType {
