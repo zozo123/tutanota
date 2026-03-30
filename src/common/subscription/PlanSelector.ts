@@ -70,9 +70,7 @@ export class PlanSelector implements Component<PlanSelectorAttr> {
 		},
 	}: Vnode<PlanSelectorAttr>): Children {
 		const isYearly = options.paymentInterval() === PaymentInterval.Yearly
-
 		options.businessUse(!isPersonalPlanAvailable(availablePlans) ? true : options.businessUse())
-
 		const renderFootnoteElement = (): Children => {
 			const getLegendPriceStrProps = {
 				priceAndConfigProvider,
@@ -124,6 +122,7 @@ export class PlanSelector implements Component<PlanSelectorAttr> {
 				!this.shouldFixButtonPos &&
 					newSignupFlow &&
 					!isIOSApp() &&
+					availablePlans.length > 3 &&
 					m(TertiaryButton, {
 						label: isBusiness ? "privateUse_action" : "businessUse_action",
 						width: "flex",
