@@ -1,12 +1,12 @@
 import { MultiPageDialog } from "../../gui/dialogs/MultiPageDialog"
-import { ReuseMailPage } from "./pages/ReuseMailPage"
+import { ReuseMailLandingPage } from "./pages/ReuseMailLandingPage"
 import m from "mithril"
 import { LoginController } from "../../api/main/LoginController"
 import { MailTakeoverPage } from "./pages/MailTakeoverPage"
 import { AccountDeletionPage } from "./pages/AccountDeletionPage"
 import { AccountDeletionErrorPage } from "./pages/AccountDeletionErrorPage"
 import { AccountDeletionSuccessPage } from "./pages/AccountDeletionSuccessPage"
-import { ButtonType } from "../../gui/base/Button"
+import { ButtonAttrs, ButtonType } from "../../gui/base/Button"
 
 enum AccountDeletionPages {
 	REUSE_MAIL_PAGE = "REUSE_MAIL_PAGE",
@@ -27,7 +27,7 @@ export async function showAccountDeletionDialog(logins: LoginController) {
 
 	const multiPageDialog = new MultiPageDialog<AccountDeletionPages>(AccountDeletionPages.REUSE_MAIL_PAGE, (dialog, navigateToPage, goBack) => ({
 		[AccountDeletionPages.REUSE_MAIL_PAGE]: {
-			content: m(ReuseMailPage, {
+			content: m(ReuseMailLandingPage, {
 				data,
 				goToMailTakeoverPage: () => {
 					navigateToPage(AccountDeletionPages.MAIL_TAKEOVER_PAGE)
@@ -94,14 +94,17 @@ export async function showAccountDeletionDialog(logins: LoginController) {
 			content: m(AccountDeletionErrorPage, {
 				data,
 			}),
-			rightAction: {
-				type: ButtonType.Secondary,
-				click: () => {
-					dialog.close()
-				},
-				label: "close_alt",
-				title: "close_alt",
-			},
+			rightAction: renderRightButton(() => {
+				dialog.close()
+			}),
 		},
 	}))
+	function renderRightButton(onclick: () => void): ButtonAttrs {
+		return {
+			type: ButtonType.Secondary,
+			click: onclick,
+			label: "close_alt",
+			title: "close_alt",
+		}
+	}
 }

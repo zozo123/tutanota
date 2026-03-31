@@ -7,8 +7,6 @@ import { Icons } from "../../../gui/base/icons/Icons"
 
 type Props = {
 	data: AccountDeletionPageState
-	goToMailTakeoverPage: () => void
-	goToAccountDeletionPage: () => void
 }
 
 export class AccountDeletionSuccessPage implements Component<Props> {

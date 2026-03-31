@@ -1,6 +1,5 @@
 import { AccountDeletionPageState } from "../DeleteAccountDialogNew"
 import m, { Children, Component, Vnode } from "mithril"
-import { lang } from "../../../misc/LanguageViewModel"
 import { px } from "../../../gui/size"
 import { TitleSection } from "../../../gui/TitleSection"
 import { Icons } from "../../../gui/base/icons/Icons"
@@ -11,7 +10,7 @@ type Props = {
 	goToAccountDeletionPage: () => void
 }
 
-export class ReuseMailPage implements Component<Props> {
+export class ReuseMailLandingPage implements Component<Props> {
 	view({
 		attrs: {
 			data: { isFreeUser },
@@ -28,9 +27,10 @@ export class ReuseMailPage implements Component<Props> {
 			m("", [
 				m(TitleSection, {
 					icon: Icons.ChatbubbleOutline,
-					title: lang.getTranslationText("supportStartPage_title"),
-					subTitle: lang.getTranslationText("supportStartPage_msg"),
+					title: "Account Deletion",
+					subTitle: "Do you want to take over your mail?",
 				}),
+				m(),
 			]),
 		)
 	}
