@@ -17,7 +17,7 @@ import {
 	uint8ArrayToBase64,
 	uint8ArrayToString,
 } from "@tutao/tutanota-utils"
-import { ArchiveDataType, CANCEL_UPLOAD_EVENT, MAX_BLOB_SIZE_BYTES } from "../../../common/TutanotaConstants.js"
+import { ArchiveDataType, MAX_BLOB_SIZE_BYTES } from "../../../common/TutanotaConstants.js"
 
 import { HttpMethod, MediaType } from "../../../common/EntityFunctions.js"
 import { assertWorkerOrNode, isApp, isDesktop } from "../../../common/Env.js"
@@ -124,40 +124,33 @@ export class BlobFacade {
 		sessionKey: AesKey,
 		transferId: TransferId,
 		onChunkUploaded?: (info: UploadProgressInfo) => void,
-		onCancelListener?: EventTarget,
 	): Promise<BlobReferenceTokenWrapper[]> {
 		const chunks = splitUint8ArrayInChunks(MAX_BLOB_SIZE_BYTES, blobData)
 
-		let uploadIsCanceledByUser = false
-		const doCancelUpload = ({ detail }: CustomEvent) => {
-			if (detail === transferId) {
-				uploadIsCanceledByUser = true
-			}
-		}
-
-		onCancelListener?.addEventListener(CANCEL_UPLOAD_EVENT, doCancelUpload)
+		const abortController = new AbortController()
+		this.abortControllers.set(transferId, abortController)
 
 		const doBlobRequest = async () => {
 			const blobServerAccessInfo = await this.blobAccessTokenFacade.requestWriteToken(archiveDataType, ownerGroupId)
 			const receivedTokens: BlobReferenceTokenWrapper[] = []
 
 			for (const chunk of chunks) {
-				if (uploadIsCanceledByUser) {
-					return []
-				}
-				const blobReferenceTokenWrapper = await this.encryptAndUploadChunk(chunk, blobServerAccessInfo, sessionKey)
+				abortController.signal.throwIfAborted()
+				const blobReferenceTokenWrapper = await this.encryptAndUploadChunk(chunk, blobServerAccessInfo, sessionKey, abortController.signal)
 				onChunkUploaded?.({ transferId, totalBytes: blobData.length, uploadedBytes: chunk.length })
 				receivedTokens.push(blobReferenceTokenWrapper)
 			}
-			// TODO: careful we need to also remove in case of a failure and inside a catch block or finally block
-			onCancelListener?.removeEventListener(CANCEL_UPLOAD_EVENT, doCancelUpload)
 			return receivedTokens
 		}
 
 		const doEvictToken = () => this.blobAccessTokenFacade.evictWriteToken(archiveDataType, ownerGroupId)
 
-		/* TODO: Communicate retry case to UploadProgressListener so it can reset the model state / inform the user via the UI */
-		return doBlobRequestWithRetry(doBlobRequest, doEvictToken)
+		try {
+			/* TODO: Communicate retry case to UploadProgressListener so it can reset the model state / inform the user via the UI */
+			return doBlobRequestWithRetry(doBlobRequest, doEvictToken)
+		} finally {
+			this.abortControllers.delete(transferId)
+		}
 	}
 
 	/**
@@ -172,7 +165,6 @@ export class BlobFacade {
 		ownerGroupId: Id,
 		sessionKey: AesKey,
 		transferId: TransferId,
-		abortSignal: AbortSignal,
 	): AsyncGenerator<{ uploadedBytes: number; totalBytes: number; referenceTokenWrapper: BlobReferenceTokenWrapper }, void, void> {
 		const fileSize = file.size
 
@@ -182,16 +174,19 @@ export class BlobFacade {
 
 		const doBlobRequest = async (chunk: Uint8Array) => {
 			const blobServerAccessInfo = await this.blobAccessTokenFacade.requestWriteToken(archiveDataType, ownerGroupId)
-			return await this.encryptAndUploadChunk(chunk, blobServerAccessInfo, sessionKey, (bytes) => {
+			return await this.encryptAndUploadChunk(chunk, blobServerAccessInfo, sessionKey, abortController.signal, (bytes) => {
 				this.progressDispatcher.onChunkUploaded({ transferId, uploadedBytes: bytesUploadedSoFar + bytes, totalBytes: file.size })
 			})
 		}
 		const doEvictToken = () => this.blobAccessTokenFacade.evictWriteToken(archiveDataType, ownerGroupId)
+		const abortController = new AbortController()
+		this.abortControllers.set(transferId, abortController)
+
 		for (const chunkBlob of splitFileIntoChunks(chunkSizeBytes, file)) {
 			const chunkData = await chunkBlob.arrayBuffer()
 			// Process the chunkData here (e.g., upload it to a server)
 			const tokenWrapper = await doBlobRequestWithRetry(async () => {
-				if (abortSignal.aborted) {
+				if (abortController.signal.aborted) {
 					throw new CancelledError("Upload aborted")
 				}
 				const response = await doBlobRequest(new Uint8Array(chunkData))
@@ -228,7 +223,6 @@ export class BlobFacade {
 			totalSize: fileMeta.size,
 			bytesUploadedPerBlob: new Map(chunkUrisWithIds.map(({ chunkUri }) => [chunkUri, 0])),
 		}
-		// FIXME: cleanup
 		for (const { chunkId } of chunkUrisWithIds) {
 			this.nativeUploadProgressState.set(chunkId, uploadState)
 		}
@@ -240,7 +234,8 @@ export class BlobFacade {
 					this.encryptAndUploadNativeChunk(chunkUri, blobServerAccessInfo, sessionKey, chunkId),
 				)
 			}
-			return doBlobRequestWithRetry(doBlobRequest, doEvictToken)
+			// important to await this one so that finally() does the cleanup at the right moment below
+			return await doBlobRequestWithRetry(doBlobRequest, doEvictToken)
 		} finally {
 			for (const { chunkId } of chunkUrisWithIds) {
 				this.nativeUploadProgressState.delete(chunkId)
@@ -490,6 +485,7 @@ export class BlobFacade {
 		chunk: Uint8Array,
 		blobServerAccessInfo: BlobServerAccessInfo,
 		sessionKey: AesKey,
+		abortSignal: AbortSignal,
 		onProgress?: (bytes: number) => unknown,
 	): Promise<BlobReferenceTokenWrapper> {
 		const encryptedData = _encryptBytes(sessionKey, chunk)
@@ -508,6 +504,7 @@ export class BlobFacade {
 					body: encryptedData,
 					responseType: MediaType.Json,
 					baseUrl: serverUrl,
+					abortSignal,
 					progressListener: {
 						download() {},
 						upload(_, bytes) {
@@ -574,12 +571,13 @@ export class BlobFacade {
 	}
 
 	async abortUpload(transferId: TransferId) {
-		// FIXME: should also abort the web ones
+		this.abortControllers.get(transferId)?.abort(new CancelledError("Upload canceled"))
 
 		// Need to find the right entry by transfer id. Should be okay since it's linear and now very common
 		for (const [chunkId, entry] of this.nativeUploadProgressState) {
 			if (entry.transferId === transferId) {
-				await this.fileApp.abortDownload(chunkId)
+				await this.fileApp.abortUpload(chunkId)
+				// we keep going after finding the match to cancel all the chunks of it, just in case
 			}
 		}
 	}
