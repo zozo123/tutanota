@@ -217,7 +217,13 @@ export class DriveFacade {
 					blobRefTokens.push(referenceTokenWrapper)
 				}
 			} else {
-				const tokens = await this.blobFacade.encryptAndUploadNative(ArchiveDataType.DriveFile, file.location, assertNotNull(fileGroupId), sessionKey)
+				const tokens = await this.blobFacade.encryptAndUploadNative(
+					ArchiveDataType.DriveFile,
+					file.location,
+					assertNotNull(fileGroupId),
+					sessionKey,
+					fileId,
+				)
 				blobRefTokens.push(...tokens)
 			}
 		} finally {
@@ -243,8 +249,11 @@ export class DriveFacade {
 		return await this.entityClient.load(DriveFileTypeRef, response.createdFile)
 	}
 
-	public async cancelCurrentUpload(fileId: TransferId) {
-		this.abortControllers.get(fileId)?.abort()
+	public async cancelCurrentUpload(transferId: TransferId) {
+		// FIXME: rip this out and move it to BlobFacade
+		this.abortControllers.get(transferId)?.abort()
+
+		await this.blobFacade.abortUpload(transferId)
 	}
 
 	/**
