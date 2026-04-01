@@ -2231,7 +2231,7 @@ export default {
 		"whitelabelThemeDetected_msg": "Ett anpassat tema har upptäckts för det här kontot. Vill du använda det nu?",
 		"who_label": "Vem",
 		"whyLeave_msg": "Vi är ledsna att se dig gå! Vad kan vi förbättra?",
-		"whyThisHappens_msg": "[Läs varför detta händer →]",
+		"whyThisHappens_msg": "Läs varför detta händer",
 		"widgetCredentialsError_msg": "Logga in på kalenderappen",
 		"widgetDescription_msg": "Visa dagens kommande händelser",
 		"widgetMissingConfigurationError_msg": "Konfigurera den här widgeten",

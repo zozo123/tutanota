@@ -2231,7 +2231,7 @@ export default {
 		"whitelabelThemeDetected_msg": "Tälle tilille on löydetty mukautettu teema. Haluatko ottaa sen käyttöön nyt?",
 		"who_label": "Kuka",
 		"whyLeave_msg": "Olemme pahoillamme, että olet päättänyt lähteä! Missä meillä on parannettavaa?",
-		"whyThisHappens_msg": "[Lue, miksi näin pitää tehdä →]",
+		"whyThisHappens_msg": "Lue, miksi näin pitää tehdä",
 		"widgetCredentialsError_msg": "Kirjaudu kalenterisovellukseen",
 		"widgetDescription_msg": "Näytä tulevat tapahtumat tänään",
 		"widgetMissingConfigurationError_msg": "Pienoisohjelma pitää määritellä",

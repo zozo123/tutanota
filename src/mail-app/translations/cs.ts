@@ -2224,7 +2224,7 @@ export default {
 		"whitelabelThemeDetected_msg": "Pro tento účet bylo zjištěno vlastní téma. Chcete ho použít?",
 		"who_label": "Kdo",
 		"whyLeave_msg": "Mrzí nás, že odcházíte! Co můžeme vylepšit?",
-		"whyThisHappens_msg": "[Zjistěte, proč k tomu dochází →]",
+		"whyThisHappens_msg": "Zjistěte, proč k tomu dochází",
 		"widgetCredentialsError_msg": "Přihlaste se prosím v aplikaci Calendar",
 		"widgetDescription_msg": "Zobrazit dnešní nadcházející události",
 		"widgetMissingConfigurationError_msg": "Nastavte prosím tento widget",

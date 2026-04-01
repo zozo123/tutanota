@@ -2231,7 +2231,7 @@ export default {
 		"whitelabelThemeDetected_msg": "Um tema personalizado foi detectado para esta conta. Gostaria de aplicá-lo agora?",
 		"who_label": "Quem",
 		"whyLeave_msg": "Lamentamos ver você partir! O que podemos melhorar?",
-		"whyThisHappens_msg": "[Entenda porquê isso ocorre →]",
+		"whyThisHappens_msg": "Entenda porquê isso ocorre",
 		"widgetCredentialsError_msg": "Faça login no app Calendário",
 		"widgetDescription_msg": "Mostrar os próximos eventos de hoje",
 		"widgetMissingConfigurationError_msg": "Por favor configure este widget",

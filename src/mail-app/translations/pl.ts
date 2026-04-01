@@ -2231,7 +2231,7 @@ export default {
 		"whitelabelThemeDetected_msg": "Na tym koncie znaleziono własny motyw. Czy chcesz go teraz zastosować?",
 		"who_label": "Kto",
 		"whyLeave_msg": "Przykro nam, że odchodzisz! Co możemy poprawić?",
-		"whyThisHappens_msg": "[Dowiedz się, dlaczego tak się dzieje →]",
+		"whyThisHappens_msg": "Dowiedz się, dlaczego tak się dzieje",
 		"widgetCredentialsError_msg": "Zaloguj się w aplikacji Kalendarz",
 		"widgetDescription_msg": "Pokaż dzisiejsze nadchodzące wydarzenia",
 		"widgetMissingConfigurationError_msg": "Skonfiguruj ten widżet",
