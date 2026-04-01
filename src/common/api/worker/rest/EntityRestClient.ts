@@ -26,7 +26,7 @@ import type {
 	UntypedInstance,
 } from "../../common/EntityTypes"
 import { elementIdPart, LOAD_MULTIPLE_LIMIT, POST_MULTIPLE_LIMIT } from "../../common/utils/EntityUtils"
-import { AssociationType, Type } from "../../common/EntityConstants.js"
+import { Type } from "../../common/EntityConstants.js"
 import { SetupMultipleError } from "../../common/error/SetupMultipleError"
 import { AuthDataProvider } from "../facades/UserFacade"
 import { LoginIncompleteError } from "../../common/error/LoginIncompleteError.js"
@@ -250,7 +250,8 @@ export class EntityRestClient implements EntityRestInterface {
 		const encryptedParsedInstance = await this.instancePipeline.typeMapper.applyJsTypes(serverTypeModel, untypedInstance)
 		const entityAdapter = await EntityAdapter.from(serverTypeModel, encryptedParsedInstance, this.instancePipeline)
 		const migratedEntity = await this._crypto.applyMigrations(typeRef, entityAdapter)
-		const sessionKey = await this.resolveSessionKey(opts.ownerKeyProvider, migratedEntity)
+		const providerProvider = this._crypto.getProviderProvider(migratedEntity)
+		const sessionKey = await this._crypto.resolveSessionKeyWithOwnerKeyProvider(opts.ownerKeyProvider, migratedEntity)
 		const decrypted = await this.instancePipeline.cryptoMapper.decryptParsedInstance(
 			serverTypeModel,
 			migratedEntity.encryptedParsedInstance as ServerModelEncryptedParsedInstance,
@@ -280,24 +281,6 @@ export class EntityRestClient implements EntityRestInterface {
 				concurrency: 5,
 			},
 		)
-	}
-
-	private async resolveSessionKey(ownerKeyProvider: OwnerKeyProvider | undefined, migratedEntity: Entity): Promise<Nullable<AesKey>> {
-		try {
-			if (ownerKeyProvider && migratedEntity._ownerEncSessionKey) {
-				const ownerKey = await ownerKeyProvider(parseKeyVersion(migratedEntity._ownerKeyVersion ?? "0"))
-				return this._crypto.decryptSessionKeyWithOwnerKey(migratedEntity._ownerEncSessionKey, ownerKey)
-			} else {
-				return await this._crypto.resolveSessionKey(migratedEntity)
-			}
-		} catch (e) {
-			if (e instanceof SessionKeyNotFoundError) {
-				console.log(`could not resolve session key for instance of type ${migratedEntity._type.app}/${migratedEntity._type.typeId}`, e)
-				return null
-			} else {
-				throw e
-			}
-		}
 	}
 
 	async loadParsedInstancesRange<T extends ListElementEntity>(
@@ -600,7 +583,7 @@ export class EntityRestClient implements EntityRestInterface {
 			undefined,
 			options?.ownerKeyProvider,
 		)
-		const sessionKey = await this.resolveSessionKey(options?.ownerKeyProvider, instance)
+		const sessionKey = await this._crypto.resolveSessionKeyWithOwnerKeyProvider(options?.ownerKeyProvider, instance)
 		// map and encrypt instance._original and the instance
 		const originalParsedInstance = await this.instancePipeline.modelMapper.mapToClientModelParsedInstance(instance._type, assertNotNull(instance._original))
 		const parsedInstance = await this.instancePipeline.modelMapper.mapToClientModelParsedInstance(instance._type as TypeRef<any>, instance)

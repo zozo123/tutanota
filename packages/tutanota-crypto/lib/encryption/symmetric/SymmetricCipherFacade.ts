@@ -1,9 +1,30 @@
 import { AesKey, FIXED_IV, generateIV, IV_BYTE_LENGTH, keyToUint8Array, uint8ArrayToKey } from "./SymmetricCipherUtils.js"
 import { AES_CBC_FACADE, AesCbcFacade } from "./AesCbcFacade.js"
 import { getSymmetricCipherVersion, SymmetricCipherVersion } from "./SymmetricCipherVersion.js"
-import { assert } from "@tutao/tutanota-utils"
+import { assert, KeyVersion } from "@tutao/tutanota-utils"
 import { AesKeyLength, getAndVerifyAesKeyLength } from "./AesKeyLength.js"
 import { random } from "../../random/Randomizer.js"
+import { AeadFacade } from "./AeadFacade"
+import { AeadSubKeys, SymmetricKeyDeriver, SymmetricSubKeys } from "./SymmetricKeyDeriver"
+
+/**
+ * KeyVersion implies SymmetricCipherVersion.Aead
+ */
+type InstanceKeyCacheKeyVersion = SymmetricCipherVersion.UnusedReservedUnauthenticated | SymmetricCipherVersion.AesCbcThenHmac | KeyVersion
+type UnifiedSubKeys = AeadSubKeys | SymmetricSubKeys
+interface InstanceKeyCache {
+	set: (version: InstanceKeyCacheKeyVersion, value: UnifiedSubKeys) => void
+	get: (version: InstanceKeyCacheKeyVersion) => UnifiedSubKeys | undefined
+}
+
+/**
+ * Decrypts one attribute of one given instance.
+ */
+type ValueDecryptor = {
+	needsAssociatedData: () => boolean
+	neededKey: () => "sessionKey" | KeyVersion
+	getValue: (cache: InstanceKeyCache, key: AesKey) => Uint8Array
+}
 
 /**
  * This facade contains all methods for encryption/ decryption for symmetric encryption incl. AES-128 and AES-256 in CBC mode or AEAD.
@@ -16,10 +37,34 @@ import { random } from "../../random/Randomizer.js"
 export class SymmetricCipherFacade {
 	/** whether we can use SubtleCrypto for big chunks of data (we use JS impl for most encryption) */
 	private readonly subtleCryptoAvailable: boolean
-	constructor(private readonly aesCbcFacade: AesCbcFacade) {
+	constructor(
+		private readonly aesCbcFacade: AesCbcFacade,
+		private readonly aeadFacade: AeadFacade,
+		private readonly symmetricKeyDeriver: SymmetricKeyDeriver,
+	) {
 		this.subtleCryptoAvailable = crypto.subtle != null
 		if (!this.subtleCryptoAvailable) {
 			console.log("SubtleCrypto is not available, falling back to JS AES impl of decryption")
+		}
+	}
+
+	getValueDecryptor(ciphertext: Uint8Array): ValueDecryptor {
+		const cipherVersion = getSymmetricCipherVersion(ciphertext)
+		switch (cipherVersion) {
+			case SymmetricCipherVersion.UnusedReservedUnauthenticated:
+			case SymmetricCipherVersion.AesCbcThenHmac:
+				return {
+					needsAssociatedData: () => false,
+					neededKey: () => "sessionKey",
+					getValue: (cache: InstanceKeyCache, key: AesKey) => {
+						const cached = cache.get(SymmetricCipherVersion.AesCbcThenHmac)
+						if (cached) {
+							return cached
+						}
+						const subKeys = this.symmetricKeyDeriver.deriveSubKeys(key, cipherVersion)
+						return this.aesCbcFacade.decrypt(subKeys, ciphertext, true, true, cipherVersion, false)
+					},
+				}
 		}
 	}
 
@@ -73,14 +118,14 @@ export class SymmetricCipherFacade {
 	 * @return The decrypted bytes.
 	 */
 	public decryptBytes(key: AesKey, bytes: Uint8Array): Uint8Array {
-		return this.decrypt(key, bytes, true)
+		return this.decrypt(key, bytes, true, true, false, null)
 	}
 
 	public async asyncDecryptBytes(key: AesKey, bytes: Uint8Array): Promise<Uint8Array> {
 		if (this.subtleCryptoAvailable) {
 			return this.decryptAsync(key, bytes)
 		} else {
-			return this.decrypt(key, bytes, true)
+			return this.decrypt(key, bytes, true, true, false, null)
 		}
 	}
 
@@ -92,7 +137,7 @@ export class SymmetricCipherFacade {
 	 * @deprecated
 	 */
 	public decryptBytesDeprecatedUnauthenticated(key: AesKey, bytes: Uint8Array): Uint8Array {
-		return this.decrypt(key, bytes, true, true, true)
+		return this.decrypt(key, bytes, true, true, true, null)
 	}
 
 	/**
@@ -104,7 +149,7 @@ export class SymmetricCipherFacade {
 	 * @deprecated
 	 */
 	public decryptKeyDeprecatedUnauthenticated(key: AesKey, bytes: Uint8Array): AesKey {
-		return uint8ArrayToKey(this.decrypt(key, bytes, false, true, true))
+		return uint8ArrayToKey(this.decrypt(key, bytes, false, true, true, null))
 	}
 
 	/**
@@ -116,7 +161,7 @@ export class SymmetricCipherFacade {
 	 * @deprecated
 	 */
 	public decryptKeyDeprecatedUnauthenticatedFixedIv(key: AesKey, bytes: Uint8Array): AesKey {
-		return uint8ArrayToKey(this.decrypt(key, bytes, false, false, true))
+		return uint8ArrayToKey(this.decrypt(key, bytes, false, false, true, null))
 	}
 
 	/**
@@ -146,9 +191,9 @@ export class SymmetricCipherFacade {
 	public decryptKey(key: AesKey, bytes: Uint8Array): AesKey {
 		switch (getAndVerifyAesKeyLength(key)) {
 			case AesKeyLength.Aes128:
-				return uint8ArrayToKey(this.decrypt(key, bytes, false, false))
+				return uint8ArrayToKey(this.decrypt(key, bytes, false, false, false, null))
 			case AesKeyLength.Aes256:
-				return uint8ArrayToKey(this.decrypt(key, bytes, false))
+				return uint8ArrayToKey(this.decrypt(key, bytes, false, true, false, null))
 		}
 	}
 
@@ -173,11 +218,12 @@ export class SymmetricCipherFacade {
 	}
 
 	private decrypt(
-		key: AesKey,
+		key: SymmetricSubKeys,
 		cipherText: Uint8Array,
 		padding: boolean,
 		hasPrependedIv: boolean = true,
 		skipAuthenticationEnforcement: boolean = false,
+		associatedData: Uint8Array,
 	): Uint8Array {
 		const cipherVersion = getSymmetricCipherVersion(cipherText)
 		switch (cipherVersion) {

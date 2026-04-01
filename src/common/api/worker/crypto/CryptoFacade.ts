@@ -64,6 +64,7 @@ import { assertWorkerOrNode } from "../../common/Env"
 import type { EntityClient } from "../../common/EntityClient"
 import { RestClient } from "../rest/RestClient"
 import {
+	AeadSubKeys,
 	Aes256Key,
 	aes256RandomKey,
 	aesEncrypt,
@@ -75,6 +76,8 @@ import {
 	keyToUint8Array,
 	PublicKey,
 	sha256Hash,
+	SymmetricCipherVersion,
+	SymmetricKeyDeriver,
 	X25519PublicKey,
 } from "@tutao/tutanota-crypto"
 import { RecipientNotResolvedError } from "../../common/error/RecipientNotResolvedError"
@@ -92,7 +95,7 @@ import { PublicEncryptionKeyProvider } from "../facades/PublicEncryptionKeyProvi
 import { KeyRotationFacade } from "../facades/KeyRotationFacade.js"
 import { InstancePipeline } from "./InstancePipeline"
 import { EntityAdapter } from "./EntityAdapter"
-import { typeModelToRestPath } from "../rest/EntityRestClient"
+import { OwnerKeyProvider, typeModelToRestPath } from "../rest/EntityRestClient"
 import { AttributeModel } from "../../common/AttributeModel"
 import { KeyVerificationMismatchError } from "../../common/error/KeyVerificationMismatchError"
 import { InstanceSessionKeysCache } from "../facades/InstanceSessionKeysCache"
@@ -103,6 +106,17 @@ assertWorkerOrNode()
 type ResolvedSessionKeys = {
 	resolvedSessionKeyForInstance: AesKey
 	instanceSessionKeys: Array<InstanceSessionKey>
+}
+
+export interface InstanceAeadDecryptionKeyProvider {
+	(groupKeyGetter: { groupKeyVersion: KeyVersion; ownerKeyProvider: OwnerKeyProvider } | undefined): Promise<AeadSubKeys>
+}
+
+interface LegacySessionKeyProvider {
+	(ownerKeyProvider: OwnerKeyProvider): Promise<AesKey>
+}
+export interface ProviderProvider {
+	(version: SymmetricCipherVersion): InstanceAeadDecryptionKeyProvider | LegacySessionKeyProvider
 }
 
 export class CryptoFacade {
@@ -121,6 +135,7 @@ export class CryptoFacade {
 		private readonly keyRotationFacade: lazy<KeyRotationFacade>,
 		private readonly typeModelResolver: TypeModelResolver,
 		private readonly sendError: (error: Error) => Promise<void>,
+		private readonly symmetricKeyDeriver: SymmetricKeyDeriver,
 	) {}
 
 	/** Resolve a session key an {@param instance} using an already known {@param ownerKey}. */
@@ -131,6 +146,67 @@ export class CryptoFacade {
 	async decryptSessionKey(ownerGroup: Id, ownerEncSessionKey: VersionedEncryptedKey): Promise<AesKey> {
 		const gk = await this.keyLoaderFacade.loadSymGroupKey(ownerGroup, ownerEncSessionKey.encryptingKeyVersion)
 		return decryptKey(gk, ownerEncSessionKey.key)
+	}
+
+	getProviderProvider(instance: Entity): ProviderProvider {
+		return (version: SymmetricCipherVersion): InstanceAeadDecryptionKeyProvider | LegacySessionKeyProvider => {
+			switch (version) {
+				case SymmetricCipherVersion.Aead:
+					return this.getInstanceAeadDecryptionKeyProvider(instance)
+				case SymmetricCipherVersion.UnusedReservedUnauthenticated:
+				case SymmetricCipherVersion.AesCbcThenHmac:
+					return this.getLegacySessionKeyProvider(instance)
+			}
+		}
+	}
+
+	getLegacySessionKeyProvider(instance: Entity): LegacySessionKeyProvider {
+		return async (ownerKeyProvider: OwnerKeyProvider): Promise<AesKey> => {
+			return assertNotNull(
+				await this.resolveSessionKeyWithOwnerKeyProvider(ownerKeyProvider, instance),
+				"Trying to Aes decrypt an instance without session key",
+			)
+		}
+	}
+	getInstanceAeadDecryptionKeyProvider(instance: Entity): InstanceAeadDecryptionKeyProvider {
+		const cache = new Map<KeyVersion | "sessionKey", AeadSubKeys>()
+		return async (groupKeyGetter: { groupKeyVersion: KeyVersion; ownerKeyProvider: OwnerKeyProvider } | undefined) => {
+			const instanceTypeId = `${instance._type.app}/${instance._type.typeId}`
+			if (groupKeyGetter == null) {
+				const cached = cache.get("sessionKey")
+				if (cached) return cached
+				const sessionKey = assertNotNull(await this.resolveSessionKey(instance), "trying to AEAD-sessionKey decrypt instance without session key")
+				const aeadSubKeys = this.symmetricKeyDeriver.deriveSubKeysAeadFromSessionKey(sessionKey, instanceTypeId)
+				cache.set("sessionKey", aeadSubKeys)
+				return aeadSubKeys
+			} else {
+				const cached = cache.get(groupKeyGetter.groupKeyVersion)
+				if (cached) return cached
+				const ownerKey = await groupKeyGetter.ownerKeyProvider(groupKeyGetter.groupKeyVersion)
+				const kdfNonce: Uint8Array = new Uint8Array() // FIXME get the real kdf nonce from the instance when the respective branch is merged
+				const aeadSubKeys = this.symmetricKeyDeriver.deriveSubKeysAeadFromGroupKey(ownerKey, kdfNonce, instanceTypeId)
+				cache.set(groupKeyGetter.groupKeyVersion, aeadSubKeys)
+				return aeadSubKeys
+			}
+		}
+	}
+
+	async resolveSessionKeyWithOwnerKeyProvider(ownerKeyProvider: OwnerKeyProvider | undefined, migratedEntity: Entity): Promise<Nullable<AesKey>> {
+		try {
+			if (ownerKeyProvider && migratedEntity._ownerEncSessionKey) {
+				const ownerKey = await ownerKeyProvider(parseKeyVersion(migratedEntity._ownerKeyVersion ?? "0"))
+				return this.decryptSessionKeyWithOwnerKey(migratedEntity._ownerEncSessionKey, ownerKey)
+			} else {
+				return await this.resolveSessionKey(migratedEntity)
+			}
+		} catch (e) {
+			if (e instanceof SessionKeyNotFoundError) {
+				console.log(`could not resolve session key for instance of type ${migratedEntity._type.app}/${migratedEntity._type.typeId}`, e)
+				return null
+			} else {
+				throw e
+			}
+		}
 	}
 
 	/**
