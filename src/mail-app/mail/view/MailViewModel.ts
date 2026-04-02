@@ -447,7 +447,7 @@ export class MailViewModel {
 	private readonly onceInit = lazyMemoized(() => {
 		this.eventController.addEntityListener({
 			onEntityUpdatesReceived: (updates) => this.entityEventsReceived(updates),
-			priority: OnEntityUpdateReceivedPriority.NORMAL,
+			priority: OnEntityUpdateReceivedPriority.HIGH,
 		})
 	})
 

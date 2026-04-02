@@ -121,6 +121,11 @@ export class ConversationListModel implements MailSetListModel {
 		(conversations) => this.getDisplayedMailsOfConversations(conversations),
 	)
 
+	// fixme async handleSyncDone() {
+	//
+	// when sync is done we do a refresh on the listModel once
+	// }
+
 	async handleEntityUpdate(update: EntityUpdateData) {
 		if (isUpdateForTypeRef(MailSetTypeRef, update)) {
 			if (update.operation === OperationType.UPDATE) {
