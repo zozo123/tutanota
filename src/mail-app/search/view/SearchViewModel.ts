@@ -223,6 +223,7 @@ export class SearchViewModel {
 	private resultSubscription: Stream<void> | null = null
 	private listStateSubscription: Stream<unknown> | null = null
 	private indexStateSubscription: Stream<unknown> | null = null
+	private extendingMailIndex: boolean = false
 	loadingAllForSearchResult: SearchResult | null = null
 
 	private currentQuery: string = ""
@@ -483,7 +484,10 @@ export class SearchViewModel {
 		// Otherwise, keep the date as it was.
 		if (startDate && this.getCategory() === SearchCategoryTypes.mail && startDate.getTime() < this.search.indexState().currentMailIndexTimestamp) {
 			// the current search result will be extended as the range extends
-			void this.indexerFacade.extendMailIndex(startDate.getTime())
+			this.extendingMailIndex = true
+			this.indexerFacade.extendMailIndex(startDate.getTime()).then(() => {
+				this.extendingMailIndex = false
+			})
 
 			let onIndexStateUpdate = (_: SearchIndexStateInfo) => {}
 			// separate subscription to indexState so offline range is updated even when the user navigates away from search
@@ -966,12 +970,14 @@ export class SearchViewModel {
 
 	private onMailIndexStateChanged(newState: SearchIndexStateInfo): void {
 		if (
+			!this.extendingMailIndex &&
 			newState.progress === 0 &&
+			newState.error == null &&
 			newState.currentMailIndexTimestamp !== FULL_INDEXED_TIMESTAMP &&
 			isSameTypeRef(MailTypeRef, this.searchedType) &&
 			(this._startDate == null || this._startDate.getTime() < newState.currentMailIndexTimestamp)
 		) {
-			// Indexing stopped and _startDate is outside the index range
+			// Indexing stopped (not failed) and _startDate is outside the index range
 			this._startDate = new Date(newState.currentMailIndexTimestamp)
 		}
 
