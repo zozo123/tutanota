@@ -64,7 +64,6 @@ import { assertWorkerOrNode } from "../../common/Env"
 import type { EntityClient } from "../../common/EntityClient"
 import { RestClient } from "../rest/RestClient"
 import {
-	AeadSubKeys,
 	Aes256Key,
 	aes256RandomKey,
 	aesEncrypt,
@@ -78,6 +77,7 @@ import {
 	sha256Hash,
 	SymmetricCipherVersion,
 	SymmetricKeyDeriver,
+	SymmetricSubKeys,
 	X25519PublicKey,
 } from "@tutao/tutanota-crypto"
 import { RecipientNotResolvedError } from "../../common/error/RecipientNotResolvedError"
@@ -109,7 +109,7 @@ type ResolvedSessionKeys = {
 }
 
 export interface InstanceAeadDecryptionKeyProvider {
-	(groupKeyGetter: { groupKeyVersion: KeyVersion; ownerKeyProvider: OwnerKeyProvider } | undefined): Promise<AeadSubKeys>
+	(groupKeyGetter: { groupKeyVersion: KeyVersion; ownerKeyProvider: OwnerKeyProvider } | undefined): Promise<SymmetricSubKeys>
 }
 
 interface LegacySessionKeyProvider {
@@ -135,7 +135,6 @@ export class CryptoFacade {
 		private readonly keyRotationFacade: lazy<KeyRotationFacade>,
 		private readonly typeModelResolver: TypeModelResolver,
 		private readonly sendError: (error: Error) => Promise<void>,
-		private readonly symmetricKeyDeriver: SymmetricKeyDeriver,
 	) {}
 
 	/** Resolve a session key an {@param instance} using an already known {@param ownerKey}. */
@@ -146,49 +145,6 @@ export class CryptoFacade {
 	async decryptSessionKey(ownerGroup: Id, ownerEncSessionKey: VersionedEncryptedKey): Promise<AesKey> {
 		const gk = await this.keyLoaderFacade.loadSymGroupKey(ownerGroup, ownerEncSessionKey.encryptingKeyVersion)
 		return decryptKey(gk, ownerEncSessionKey.key)
-	}
-
-	getProviderProvider(instance: Entity): ProviderProvider {
-		return (version: SymmetricCipherVersion): InstanceAeadDecryptionKeyProvider | LegacySessionKeyProvider => {
-			switch (version) {
-				case SymmetricCipherVersion.Aead:
-					return this.getInstanceAeadDecryptionKeyProvider(instance)
-				case SymmetricCipherVersion.UnusedReservedUnauthenticated:
-				case SymmetricCipherVersion.AesCbcThenHmac:
-					return this.getLegacySessionKeyProvider(instance)
-			}
-		}
-	}
-
-	getLegacySessionKeyProvider(instance: Entity): LegacySessionKeyProvider {
-		return async (ownerKeyProvider: OwnerKeyProvider): Promise<AesKey> => {
-			return assertNotNull(
-				await this.resolveSessionKeyWithOwnerKeyProvider(ownerKeyProvider, instance),
-				"Trying to Aes decrypt an instance without session key",
-			)
-		}
-	}
-	getInstanceAeadDecryptionKeyProvider(instance: Entity): InstanceAeadDecryptionKeyProvider {
-		const cache = new Map<KeyVersion | "sessionKey", AeadSubKeys>()
-		return async (groupKeyGetter: { groupKeyVersion: KeyVersion; ownerKeyProvider: OwnerKeyProvider } | undefined) => {
-			const instanceTypeId = `${instance._type.app}/${instance._type.typeId}`
-			if (groupKeyGetter == null) {
-				const cached = cache.get("sessionKey")
-				if (cached) return cached
-				const sessionKey = assertNotNull(await this.resolveSessionKey(instance), "trying to AEAD-sessionKey decrypt instance without session key")
-				const aeadSubKeys = this.symmetricKeyDeriver.deriveSubKeysAeadFromSessionKey(sessionKey, instanceTypeId)
-				cache.set("sessionKey", aeadSubKeys)
-				return aeadSubKeys
-			} else {
-				const cached = cache.get(groupKeyGetter.groupKeyVersion)
-				if (cached) return cached
-				const ownerKey = await groupKeyGetter.ownerKeyProvider(groupKeyGetter.groupKeyVersion)
-				const kdfNonce: Uint8Array = new Uint8Array() // FIXME get the real kdf nonce from the instance when the respective branch is merged
-				const aeadSubKeys = this.symmetricKeyDeriver.deriveSubKeysAeadFromGroupKey(ownerKey, kdfNonce, instanceTypeId)
-				cache.set(groupKeyGetter.groupKeyVersion, aeadSubKeys)
-				return aeadSubKeys
-			}
-		}
 	}
 
 	async resolveSessionKeyWithOwnerKeyProvider(ownerKeyProvider: OwnerKeyProvider | undefined, migratedEntity: Entity): Promise<Nullable<AesKey>> {
@@ -591,7 +547,6 @@ export class CryptoFacade {
 			const parsedInstance = await this.instancePipeline.cryptoMapper.decryptParsedInstance(
 				await this.typeModelResolver.resolveServerTypeReference(instance._type),
 				entityAdapter.encryptedParsedInstance as ServerModelEncryptedParsedInstance,
-				resolvedSessionKeyForInstance,
 			)
 			decryptedInstance = await this.instancePipeline.modelMapper.mapToInstance(instance._type, parsedInstance)
 		}

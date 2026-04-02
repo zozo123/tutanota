@@ -368,7 +368,7 @@ export class EventBusClient {
 				const entityAdapter = await EntityAdapter.from(serverTypeModel, encryptedParsedInstance, this.instancePipeline)
 				const migratedEntity = await this.cryptoFacade.applyMigrations(typeRef, entityAdapter)
 				const sessionKey = await this.cryptoFacade.resolveSessionKey(migratedEntity)
-				const parsedInstance = await this.instancePipeline.cryptoMapper.decryptParsedInstance(serverTypeModel, encryptedParsedInstance, sessionKey)
+				const parsedInstance = await this.instancePipeline.cryptoMapper.decryptParsedInstance(serverTypeModel, encryptedParsedInstance)
 				if (!hasError(parsedInstance)) {
 					// we do not want to process the instance if there are _errors (when decrypting)
 					return parsedInstance

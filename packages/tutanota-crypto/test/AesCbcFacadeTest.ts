@@ -49,7 +49,7 @@ o.spec("AesCbcFacadeTest", function () {
 		aesCbcFacade = new AesCbcFacade(symmetricKeyDeriver)
 	})
 	o("unexpected cipher version", async function () {
-		const cipherVersion = SymmetricCipherVersion.Aead
+		const cipherVersion = SymmetricCipherVersion.AeadWithGroupKey
 		when(symmetricKeyDeriver.deriveSubKeys(aesKey_256, cipherVersion)).thenReturn({
 			encryptionKey: aesKey_256,
 			authenticationKey: authentication256Key,

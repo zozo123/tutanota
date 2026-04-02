@@ -1,6 +1,6 @@
-import { AeadSubKeys } from "./SymmetricKeyDeriver.js"
+import { SymmetricSubKeys } from "./SymmetricKeyDeriver.js"
 import { AesKeyLength, getAndVerifyAesKeyLength } from "./AesKeyLength.js"
-import { concat } from "@tutao/tutanota-utils"
+import { assertNotNull, concat } from "@tutao/tutanota-utils"
 import { bitArrayToUint8Array, generateIV, IV_BYTE_LENGTH, uint8ArrayToBitArray } from "./SymmetricCipherUtils.js"
 import sjcl from "../../internal/sjcl.js"
 import { blake3Mac, blake3MacVerify, DEFAULT_BLAKE3_OUTPUT_LENGTH_BYTES } from "../../hashes/Blake3.js"
@@ -52,7 +52,7 @@ export class AeadFacade {
 	/**
 	 * Encrypt with AEAD.
 	 */
-	encrypt(key: AeadSubKeys, plaintext: Uint8Array, associatedData: Uint8Array): Uint8Array {
+	encrypt(key: SymmetricSubKeys, plaintext: Uint8Array, associatedData: Uint8Array): Uint8Array {
 		const paddedPlaintext = this.pad(plaintext)
 		return this.encryptInternal(key, paddedPlaintext, associatedData)
 	}
@@ -61,7 +61,7 @@ export class AeadFacade {
 	 * Encrypt the plaintext with AEAD. It must already be padded.
 	 * @private
 	 */
-	encryptInternal(key: AeadSubKeys, plaintext: Uint8Array, associatedData: Uint8Array): Uint8Array {
+	encryptInternal(key: SymmetricSubKeys, plaintext: Uint8Array, associatedData: Uint8Array): Uint8Array {
 		this.validateKeyLength(key)
 
 		const iv = generateIV()
@@ -72,7 +72,9 @@ export class AeadFacade {
 		const unauthenticatedCiphertext = concat(iv, aesCtrCiphertext)
 		const unauthenticatedCiphertextLength = bitArrayToUint8Array([unauthenticatedCiphertext.length])
 
-		const tag = blake3Mac(key.authenticationKey, concat(unauthenticatedCiphertextLength, unauthenticatedCiphertext, associatedData))
+		const bitArray = assertNotNull(key.authenticationKey, "cannot aead without authentication key") // FIXME can we solve this with clever types?
+		const authenticationKey = bitArrayToUint8Array(bitArray)
+		const tag = blake3Mac(authenticationKey, concat(unauthenticatedCiphertextLength, unauthenticatedCiphertext, associatedData))
 
 		return concat(unauthenticatedCiphertext, tag)
 	}
@@ -80,14 +82,16 @@ export class AeadFacade {
 	/**
 	 * Decrypt with AEAD.
 	 */
-	decrypt(key: AeadSubKeys, ciphertext: Uint8Array, associatedData: Uint8Array): Uint8Array {
+	decrypt(key: SymmetricSubKeys, ciphertext: Uint8Array, associatedData: Uint8Array): Uint8Array {
 		this.validateKeyLength(key)
 
 		const ciphertextWithoutMac = ciphertext.subarray(0, ciphertext.length - DEFAULT_BLAKE3_OUTPUT_LENGTH_BYTES)
 		const authenticationTag = ciphertext.subarray(ciphertext.length - DEFAULT_BLAKE3_OUTPUT_LENGTH_BYTES, ciphertext.length)
 		const ciphertextWithoutMacLength = bitArrayToUint8Array([ciphertextWithoutMac.length])
 		const authenticatedData = concat(ciphertextWithoutMacLength, ciphertextWithoutMac, associatedData)
-		blake3MacVerify(key.authenticationKey, authenticatedData, authenticationTag as MacTag)
+		const bitArray = assertNotNull(key.authenticationKey, "cannot aead without authentication key") // FIXME can we solve this with clever types?
+		const authenticationKey = bitArrayToUint8Array(bitArray)
+		blake3MacVerify(authenticationKey, authenticatedData, authenticationTag as MacTag)
 
 		const iv = ciphertextWithoutMac.subarray(0, IV_BYTE_LENGTH)
 		const aesCtrCiphertext = ciphertextWithoutMac.subarray(IV_BYTE_LENGTH, ciphertextWithoutMac.length)
@@ -98,8 +102,8 @@ export class AeadFacade {
 		return this.unpad(paddedPlaintext)
 	}
 
-	private validateKeyLength(key: AeadSubKeys) {
+	private validateKeyLength(key: SymmetricSubKeys) {
 		getAndVerifyAesKeyLength(key.encryptionKey, [AesKeyLength.Aes256])
-		getAndVerifyAesKeyLength(uint8ArrayToBitArray(key.authenticationKey), [AesKeyLength.Aes256])
+		getAndVerifyAesKeyLength(assertNotNull(key.authenticationKey, "cannot aead without authentication key"), [AesKeyLength.Aes256]) // FIXME better types
 	}
 }

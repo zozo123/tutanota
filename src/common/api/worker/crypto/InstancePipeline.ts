@@ -50,7 +50,7 @@ export class InstancePipeline {
 	async decryptAndMap<T extends Entity>(typeRef: TypeRef<T>, instance: ServerModelUntypedInstance, sk: AesKey | null): Promise<T> {
 		const serverTypeModel = await this.serverTypeReferenceResolver(typeRef)
 		const encryptedParsedInstance = await this.typeMapper.applyJsTypes(serverTypeModel, instance)
-		const parsedInstance = await this.cryptoMapper.decryptParsedInstance(serverTypeModel, encryptedParsedInstance, sk)
+		const parsedInstance = await this.cryptoMapper.decryptParsedInstance(serverTypeModel, encryptedParsedInstance)
 		return await this.modelMapper.mapToInstance(typeRef, parsedInstance)
 	}
 }

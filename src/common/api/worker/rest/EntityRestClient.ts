@@ -41,7 +41,6 @@ import { AttributeModel } from "../../common/AttributeModel"
 import { PersistenceResourcePostReturnTypeRef } from "../../entities/base/TypeRefs"
 import { EntityUpdateData } from "../../common/utils/EntityUpdateUtils"
 import { PatchListTypeRef } from "../../entities/sys/TypeRefs"
-import { parseKeyVersion } from "../facades/KeyLoaderFacade.js"
 import { expandId } from "./RestClientIdUtils"
 import { Category, syncMetrics } from "../utils/SyncMetrics"
 import { computePatchPayload } from "../../common/utils/PatchGenerator"
@@ -250,12 +249,9 @@ export class EntityRestClient implements EntityRestInterface {
 		const encryptedParsedInstance = await this.instancePipeline.typeMapper.applyJsTypes(serverTypeModel, untypedInstance)
 		const entityAdapter = await EntityAdapter.from(serverTypeModel, encryptedParsedInstance, this.instancePipeline)
 		const migratedEntity = await this._crypto.applyMigrations(typeRef, entityAdapter)
-		const providerProvider = this._crypto.getProviderProvider(migratedEntity)
-		const sessionKey = await this._crypto.resolveSessionKeyWithOwnerKeyProvider(opts.ownerKeyProvider, migratedEntity)
 		const decrypted = await this.instancePipeline.cryptoMapper.decryptParsedInstance(
 			serverTypeModel,
 			migratedEntity.encryptedParsedInstance as ServerModelEncryptedParsedInstance,
-			sessionKey,
 		)
 		tm?.endMeasurement()
 		return decrypted
@@ -472,7 +468,6 @@ export class EntityRestClient implements EntityRestInterface {
 		return await this.instancePipeline.cryptoMapper.decryptParsedInstance(
 			serverTypeModel,
 			entityAdapter.encryptedParsedInstance as ServerModelEncryptedParsedInstance,
-			sessionKey,
 		)
 	}
 

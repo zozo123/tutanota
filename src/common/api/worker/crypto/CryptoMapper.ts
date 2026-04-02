@@ -11,7 +11,7 @@ import {
 import { Base64, base64ToUint8Array, Nullable, stringToUtf8Uint8Array, TypeRef, uint8ArrayToBase64, utf8Uint8ArrayToString } from "@tutao/tutanota-utils"
 import { AssociationType, Cardinality, ValueType } from "../../common/EntityConstants"
 import { CryptoError } from "@tutao/tutanota-crypto/error.js"
-import { aesDecrypt, aesEncrypt, AesKey, getSymmetricCipherVersion } from "@tutao/tutanota-crypto"
+import { aesDecrypt, aesEncrypt, AesKey } from "@tutao/tutanota-crypto"
 import { convertDbToJsType, convertJsToDbType, decompressString, valueToDefault } from "./ModelMapper"
 import { ClientTypeReferenceResolver, ServerTypeReferenceResolver } from "../../common/EntityFunctions"
 import { isWebClient } from "../../common/Env"
@@ -19,8 +19,6 @@ import { ProgrammingError } from "../../common/error/ProgrammingError"
 import { SessionKeyNotFoundError } from "../../common/error/SessionKeyNotFoundError"
 import { AttributeModel } from "../../common/AttributeModel"
 import { hasError } from "../../common/utils/ErrorUtils"
-import { ProviderProvider } from "./CryptoFacade"
-import { SymmetricCipherFacade } from "@tutao/tutanota-crypto/dist/encryption/symmetric/SymmetricCipherFacade"
 
 // Exported for testing
 export function encryptValue(valueType: ModelValue & { encrypted: true }, value: Nullable<ParsedValue>, sk: AesKey): Nullable<Base64> {
@@ -52,8 +50,7 @@ export function decryptValue(
 		// Migration for values added after the Type has been defined initially
 		return valueToDefault(valueType.type)
 	} else {
-		let decryptedBytes = this.symmetricCipherFacade.decryptBytes()
-		// let decryptedBytes = aesDecrypt(sk, base64ToUint8Array(value))
+		let decryptedBytes = aesDecrypt(sk, base64ToUint8Array(value))
 
 		if (valueType.type === ValueType.Bytes) {
 			return decryptedBytes
@@ -69,7 +66,6 @@ export class CryptoMapper {
 	constructor(
 		private readonly clientTypeReferenceResolver: ClientTypeReferenceResolver,
 		private readonly serverTypeReferenceResolver: ServerTypeReferenceResolver | ClientTypeReferenceResolver,
-		private readonly symmetricCipherFacade: SymmetricCipherFacade,
 	) {
 		if (isWebClient() && serverTypeReferenceResolver === clientTypeReferenceResolver) {
 			throw new ProgrammingError("initializing server type reference resolver with client type reference resolver on webapp is not allowed!")
@@ -79,9 +75,10 @@ export class CryptoMapper {
 	public async decryptParsedInstance(
 		serverTypeModel: ServerTypeModel | ClientTypeModel,
 		encryptedInstance: ServerModelEncryptedParsedInstance,
-		providerProvider: ProviderProvider,
 	): Promise<ServerModelParsedInstance> {
 		const decrypted: ServerModelParsedInstance = {} as ServerModelParsedInstance
+		const sk = [1] // FIXME refactor this to pass a ValueDecryptor instead
+
 		for (const [valueIdStr, valueInfo] of Object.entries(serverTypeModel.values)) {
 			const valueId = parseInt(valueIdStr)
 			const valueName = valueInfo.name
@@ -94,11 +91,8 @@ export class CryptoMapper {
 					const encryptedValueInfo = valueInfo as ModelValue & { encrypted: true }
 					const encryptedString = encryptedValue as Base64
 					const ciphertext = base64ToUint8Array(encryptedString)
-					const symmetricCipherVersion = getSymmetricCipherVersion(ciphertext)
-					const provider = providerProvider(symmetricCipherVersion)
 					//get key(s)
 					//assemble associated data
-
 					decrypted[valueId] = decryptValue(encryptedValueInfo, encryptedString, sk)
 					// throw new SessionKeyNotFoundError(
 					// 	"session key is null, but value is encrypted. valueName: " + valueName + " valueType: " + JSON.stringify(valueInfo),	)
@@ -169,7 +163,7 @@ export class CryptoMapper {
 	): Promise<Array<ServerModelParsedInstance>> {
 		const decryptedAggregates: Array<ServerModelParsedInstance> = []
 		for (const encryptedAggregate of encryptedInstanceValues) {
-			const decryptedAggregate = await this.decryptParsedInstance(associationServerTypeModel, encryptedAggregate, sk)
+			const decryptedAggregate = await this.decryptParsedInstance(associationServerTypeModel, encryptedAggregate)
 			decryptedAggregates.push(decryptedAggregate)
 		}
 		return decryptedAggregates

@@ -1,6 +1,6 @@
 import { AesKeyLength, getAndVerifyAesKeyLength, getKeyLengthInBytes } from "./AesKeyLength.js"
 import { SymmetricCipherVersion } from "./SymmetricCipherVersion.js"
-import { Aes256Key, AesKey, keyToUint8Array, uint8ArrayToKey } from "./SymmetricCipherUtils.js"
+import { AesKey, keyToUint8Array, uint8ArrayToKey } from "./SymmetricCipherUtils.js"
 import { sha256Hash } from "../../hashes/Sha256.js"
 import { sha512Hash } from "../../hashes/Sha512.js"
 import { blake3Kdf } from "../../hashes/Blake3.js"
@@ -10,11 +10,6 @@ import { CryptoError } from "../../misc/CryptoError.js"
 export type SymmetricSubKeys = {
 	encryptionKey: AesKey
 	authenticationKey: AesKey | null
-}
-
-export type AeadSubKeys = {
-	encryptionKey: Aes256Key
-	authenticationKey: Uint8Array
 }
 
 const DEFAULT_LENGTH_PER_KEY_BYTES = getKeyLengthInBytes(AesKeyLength.Aes256)
@@ -62,7 +57,7 @@ export class SymmetricKeyDeriver {
 	/**
 	 * Derive encryption and authentication keys for AEAD from groupKey in the correct version and kdfNonce for the instance type.
 	 */
-	deriveSubKeysAeadFromGroupKey(groupKey: AesKey, kdfNonce: Uint8Array, globalInstanceTypeId: string): AeadSubKeys {
+	deriveSubKeysAeadFromGroupKey(groupKey: AesKey, kdfNonce: Uint8Array, globalInstanceTypeId: string): SymmetricSubKeys {
 		const context = AEAD_GROUP_KEY_NONCE_DERIVATION + globalInstanceTypeId
 		const inputKeyMaterial = concat(keyToUint8Array(groupKey), kdfNonce)
 		return this.deriveAeadSubKeys(inputKeyMaterial, context)
@@ -71,17 +66,17 @@ export class SymmetricKeyDeriver {
 	/**
 	 * Derive encryption and authentication keys for AEAD from the session key for the instance type.
 	 */
-	deriveSubKeysAeadFromSessionKey(sessionKey: AesKey, globalInstanceTypeId: string): AeadSubKeys {
+	deriveSubKeysAeadFromSessionKey(sessionKey: AesKey, globalInstanceTypeId: string): SymmetricSubKeys {
 		const context = AEAD_SESSION_KEY_DERIVATION + globalInstanceTypeId
 		const inputKeyMaterial = keyToUint8Array(sessionKey)
 		return this.deriveAeadSubKeys(inputKeyMaterial, context)
 	}
 
-	private deriveAeadSubKeys(inputKeyMaterial: Uint8Array, context: string): AeadSubKeys {
+	private deriveAeadSubKeys(inputKeyMaterial: Uint8Array, context: string): SymmetricSubKeys {
 		const derivedBytes = blake3Kdf(inputKeyMaterial, context, DEFAULT_TOTAL_KEY_LENGTH_BYTES)
 		return {
 			encryptionKey: uint8ArrayToKey(derivedBytes.subarray(0, DEFAULT_LENGTH_PER_KEY_BYTES)),
-			authenticationKey: derivedBytes.subarray(DEFAULT_LENGTH_PER_KEY_BYTES, DEFAULT_TOTAL_KEY_LENGTH_BYTES),
+			authenticationKey: uint8ArrayToKey(derivedBytes.subarray(DEFAULT_LENGTH_PER_KEY_BYTES, DEFAULT_TOTAL_KEY_LENGTH_BYTES)),
 		}
 	}
 }

@@ -16,3 +16,6 @@ export type HkdfKeyDerivationDomains =
 	| "publicIdentityKey"
 
 export type MacTag = Uint8Array & { __brand: "macTag" }
+
+const unitSeparator = "" as const
+export const AEAD_ATTRIBUTE_ON_UNAUTHENTICATED_INSTANCE_DOMAIN: `${string}${typeof unitSeparator}` = `attributeEncGK${unitSeparator}`

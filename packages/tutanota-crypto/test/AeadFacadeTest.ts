@@ -1,6 +1,6 @@
 import o from "@tutao/otest"
 import { AeadFacade, PADDING_BYTE } from "../lib/encryption/symmetric/AeadFacade.js"
-import { AeadSubKeys } from "../lib/encryption/symmetric/SymmetricKeyDeriver.js"
+import { SymmetricSubKeys } from "../lib/encryption/symmetric/SymmetricKeyDeriver.js"
 import { aes256RandomKey, IV_BYTE_LENGTH, keyToUint8Array } from "../lib/encryption/symmetric/SymmetricCipherUtils.js"
 import { _aes128RandomKey } from "./AesTest.js"
 import { assertThrows } from "@tutao/tutanota-test-utils"
@@ -10,7 +10,7 @@ import { DEFAULT_BLAKE3_OUTPUT_LENGTH_BYTES } from "../lib/hashes/Blake3.js"
 
 o.spec("AeadFacadeTest", function () {
 	let aeadFacade: AeadFacade
-	let keys: AeadSubKeys
+	let keys: SymmetricSubKeys
 	const associatedData = Uint8Array.from([9, 8, 7, 6])
 	const plaintext = Uint8Array.from([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
 	o.beforeEach(function () {

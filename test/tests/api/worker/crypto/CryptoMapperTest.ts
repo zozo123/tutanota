@@ -192,7 +192,7 @@ o.spec("CryptoMapper", () => {
 			4: ["associatedElementId"],
 			5: new Date("2025-01-01T13:00:00.000Z"),
 		} as any as ServerModelEncryptedParsedInstance
-		const decryptedInstance = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance, sk)
+		const decryptedInstance = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance)
 
 		o.check(decryptedInstance[1]).equals("encrypted string")
 		o.check((decryptedInstance[5] as Date).toISOString()).equals("2025-01-01T13:00:00.000Z")
@@ -232,7 +232,7 @@ o.spec("CryptoMapper", () => {
 			4: ["associatedElementId"],
 			5: new Date("2025-01-01T13:00:00.000Z"),
 		} as any as ServerModelEncryptedParsedInstance
-		const instance = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance, null)
+		const instance = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance)
 		o.check(instance[1]).equals("") // default value is assigned in case of crypto errors
 		o.check(instance._errors?.[14]).equals("Probably temporary SessionKeyNotFound")
 	})
@@ -259,7 +259,7 @@ o.spec("CryptoMapper", () => {
 			5: new Date("2025-01-01T13:00:00.000Z"),
 		} as any as ServerModelEncryptedParsedInstance
 
-		const decryptedInstance = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance, sk)
+		const decryptedInstance = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance)
 
 		o.check(decryptedInstance[1]).equals("")
 		o.check(decryptedInstance[2]).equals(null)
@@ -275,7 +275,7 @@ o.spec("CryptoMapper", () => {
 			5: new Date("2025-01-01T13:00:00.000Z"),
 		} as any as ServerModelEncryptedParsedInstance
 
-		const instanceWithErrors = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance, sk)
+		const instanceWithErrors = await cryptoMapper.decryptParsedInstance(testTypeModel as ServerTypeModel, encryptedInstance)
 		console.log(instanceWithErrors._errors?.[1])
 		o.check(typeof instanceWithErrors._errors?.[1]).equals("string")
 	})
