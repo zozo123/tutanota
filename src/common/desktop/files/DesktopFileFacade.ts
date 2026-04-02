@@ -313,7 +313,7 @@ export class DesktopFileFacade implements FileFacade {
 	}
 
 	async abortUpload(fileId: string): Promise<void> {
-		log.debug(`Abort upload for fileId ${fileId}`)
+		log.info(TAG, `Abort upload for fileId ${fileId}`)
 		this.activeRequests.get(fileId)?.abort(new CancelledError("Upload canceled"))
 	}
 

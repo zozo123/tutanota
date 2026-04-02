@@ -226,17 +226,26 @@ export class BlobFacade {
 		for (const { chunkId } of chunkUrisWithIds) {
 			this.nativeUploadProgressState.set(chunkId, uploadState)
 		}
+		const abortController = new AbortController()
+		this.abortControllers.set(transferId, abortController)
 		try {
 			const doEvictToken = () => this.blobAccessTokenFacade.evictWriteToken(archiveDataType, ownerGroupId)
 			const doBlobRequest = async () => {
+				if (abortController.signal.aborted) {
+					throw new CancelledError("Upload canceled")
+				}
 				const blobServerAccessInfo = await this.blobAccessTokenFacade.requestWriteToken(archiveDataType, ownerGroupId)
-				return promiseMap(chunkUrisWithIds, ({ chunkId, chunkUri }) =>
-					this.encryptAndUploadNativeChunk(chunkUri, blobServerAccessInfo, sessionKey, chunkId),
-				)
+				return promiseMap(chunkUrisWithIds, ({ chunkId, chunkUri }) => {
+					if (abortController.signal.aborted) {
+						throw new CancelledError("Upload canceled")
+					}
+					return this.encryptAndUploadNativeChunk(chunkUri, blobServerAccessInfo, sessionKey, chunkId)
+				})
 			}
 			// important to await this one so that finally() does the cleanup at the right moment below
 			return await doBlobRequestWithRetry(doBlobRequest, doEvictToken)
 		} finally {
+			this.abortControllers.delete(transferId)
 			for (const { chunkId } of chunkUrisWithIds) {
 				this.nativeUploadProgressState.delete(chunkId)
 			}
